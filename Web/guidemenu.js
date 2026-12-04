@@ -888,3 +888,91 @@
 
   log('guide menu script loaded');
 })();
+
+/*
+ * Guide: browser Back returns to where you were. jellyfin-web redraws the guide from the top
+ * when you come back to it (from a channel's page, a programme's page or anywhere else), so
+ * after scrolling far down the channels, Back meant scrolling all the way down again. This
+ * remembers the guide's position as you scroll (down: `.guideVerticalScroller`; across:
+ * `.programGrid`, which the time header follows) and, on Back or Forward to a guide, puts it
+ * back once the guide has drawn its rows. Arriving any other way (the menu, a link) still
+ * starts at the top. Your own scrolling, a click or a key press ends the restore at once.
+ * VERSION-SENSITIVE: class names confirmed on jellyfin-web 12.3 (2026-12-04).
+ */
+(function () {
+  'use strict';
+
+  var KEY = 'episodeHistoryGuideScroll';
+  var places = {};
+  try { places = JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) { places = {}; }
+  var restoring = null;
+
+  function visibleScroller() {
+    var list = document.querySelectorAll('.guideVerticalScroller');
+    for (var i = 0; i < list.length; i++) {
+      var page = list[i].closest('.page');
+      if ((!page || !page.classList.contains('hide')) && list[i].offsetParent !== null) return list[i];
+    }
+    return null;
+  }
+
+  function gridOf(scroller) {
+    var page = scroller && (scroller.closest('.page') || document);
+    return page ? page.querySelector('.programGrid') : null;
+  }
+
+  function save() {
+    try { sessionStorage.setItem(KEY, JSON.stringify(places)); } catch (e) { /* private window: memory only */ }
+  }
+
+  // Remember the place for this address as the guide scrolls (scroll events don't bubble: capture).
+  document.addEventListener('scroll', function (e) {
+    if (restoring) return;
+    var t = e.target;
+    if (!t || !t.classList || !(t.classList.contains('guideVerticalScroller') || t.classList.contains('programGrid'))) return;
+    var scroller = visibleScroller();
+    if (!scroller) return;
+    var grid = gridOf(scroller);
+    places[location.hash] = { top: scroller.scrollTop, left: grid ? grid.scrollLeft : 0 };
+    save();
+  }, true);
+
+  function stop() {
+    if (!restoring) return;
+    clearInterval(restoring.timer);
+    restoring = null;
+  }
+
+  ['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (type) {
+    document.addEventListener(type, stop, true);
+  });
+
+  // Back or Forward to a guide: put its place back once the rows are there, and hold it for
+  // a moment (the guide may redraw or scroll to the current time as it finishes loading).
+  window.addEventListener('popstate', function () {
+    stop();
+    var hash = location.hash;
+    var place = places[hash];
+    if (!place || (place.top < 10 && place.left < 10)) return;
+    var started = Date.now();
+    var heldSince = 0;
+    restoring = {
+      timer: setInterval(function () {
+        if (location.hash !== hash || Date.now() - started > 8000) { stop(); return; }
+        var scroller = visibleScroller();
+        if (!scroller || scroller.scrollHeight < place.top + scroller.clientHeight * 0.5) { heldSince = 0; return; }
+        var grid = gridOf(scroller);
+        var off = Math.abs(scroller.scrollTop - place.top) > 2 || (grid && Math.abs(grid.scrollLeft - place.left) > 2);
+        if (off) {
+          scroller.scrollTop = place.top;
+          if (grid) grid.scrollLeft = place.left;
+          heldSince = 0;
+        } else if (!heldSince) {
+          heldSince = Date.now();
+        } else if (Date.now() - heldSince > 1500) {
+          stop();
+        }
+      }, 100)
+    };
+  });
+})();
