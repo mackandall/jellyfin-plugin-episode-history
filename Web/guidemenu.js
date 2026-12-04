@@ -927,15 +927,36 @@
 
   // Remember the place for this address as the guide scrolls (scroll events don't bubble: capture).
   document.addEventListener('scroll', function (e) {
-    if (restoring) return;
+    if (restoring || restoringNudge) return;
     var t = e.target;
     if (!t || !t.classList || !(t.classList.contains('guideVerticalScroller') || t.classList.contains('programGrid'))) return;
     var scroller = visibleScroller();
     if (!scroller) return;
     var grid = gridOf(scroller);
+    // Only the guide on screen counts: Safari reports a hidden guide's scroll falling to the top.
+    if (t !== scroller && t !== grid) return;
     places[location.hash] = { top: scroller.scrollTop, left: grid ? grid.scrollLeft : 0 };
     save();
   }, true);
+
+  // Safari 26 sometimes leaves the guide's rows unpainted after Back (the rows are there, the
+  // scrollbar shows them, the area stays empty until a reload). A 1 px scroll there and back
+  // makes it draw them.
+  function repaint(scroller) {
+    if (!scroller) return;
+    var top = scroller.scrollTop;
+    restoringNudge = true;
+    scroller.scrollTop = top + 1;
+    scroller.scrollTop = top;
+    var grid = gridOf(scroller);
+    if (grid) {
+      var left = grid.scrollLeft;
+      grid.scrollLeft = left + 1;
+      grid.scrollLeft = left;
+    }
+    setTimeout(function () { restoringNudge = false; }, 150);
+  }
+  var restoringNudge = false;
 
   function stop() {
     if (!restoring) return;
@@ -953,6 +974,16 @@
     stop();
     var hash = location.hash;
     var place = places[hash];
+    // Whether or not there's a place to go back to: once a guide's rows are there, nudge it to paint.
+    var nudges = 0;
+    var nudgeStarted = Date.now();
+    var nudger = setInterval(function () {
+      if (location.hash !== hash || Date.now() - nudgeStarted > 8000) { clearInterval(nudger); return; }
+      var sc = visibleScroller();
+      if (!sc || sc.scrollHeight <= sc.clientHeight || restoring) return;
+      repaint(sc);
+      if (++nudges >= 3) clearInterval(nudger);
+    }, 400);
     if (!place || (place.top < 10 && place.left < 10)) return;
     var started = Date.now();
     var heldSince = 0;
