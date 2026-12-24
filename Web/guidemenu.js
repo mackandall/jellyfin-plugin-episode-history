@@ -62,6 +62,12 @@
     search.src = '/EpisodeHistory/web/search.js';
     document.head.appendChild(search);
 
+    // "Find missing episodes…" in a show's or season's menu.
+    var missing = document.createElement('script');
+    missing.defer = true;
+    missing.src = '/EpisodeHistory/web/missing.js';
+    document.head.appendChild(missing);
+
     // JellyDVR Schedule's "all tuners are busy" message (a 404 without that plugin is harmless).
     var tuners = document.createElement('script');
     tuners.defer = true;

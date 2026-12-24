@@ -90,6 +90,17 @@ public sealed class Airings
         return Names(b).Any(names.Contains) && (a.Year is null || b.Year is null || Math.Abs(a.Year.Value - b.Year.Value) <= 1);
     }
 
+    /// <summary>
+    /// The episode titles in a guide or library title that joins several ("Part One; Part Two":
+    /// a two-part airing the guide numbers as the first part only), normalized.
+    /// </summary>
+    public static List<string> TitleParts(string? title) =>
+        (title ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(EpisodeIdentity.Normalize)
+            .Where(t => t.Length >= 3)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
     private static HashSet<string> Names(EpisodeIdentity i) =>
         new[] { i.SeriesName, i.SeriesAlt }.Select(EpisodeIdentity.Normalize).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
 
@@ -194,9 +205,54 @@ public sealed class Airings
             identity.IsMovie ? shows.Count(p => Same(identity, EpisodeIdentity.FromProgram(p, marker))) : episodes.Count,
             EpisodeOf(numbered.FirstOrDefault() ?? episodes.MinBy(p => p.StartDate)),
             EpisodeOf(numbered.LastOrDefault() ?? episodes.MaxBy(p => p.StartDate)));
+        return (await ToAiringsAsync(programs, marker, ct).ConfigureAwait(false), reach);
+    }
+
+    /// <summary>
+    /// The airings still to come of each of <paramref name="episodes"/> (episodes of the show
+    /// <paramref name="show"/>), from one pass over the guide: by each episode's index in the list.
+    /// </summary>
+    public async Task<(Dictionary<int, List<Airing>> Airings, DateTime? GuideUntil)> FindManyAsync(EpisodeIdentity show, IReadOnlyList<EpisodeIdentity> episodes, CancellationToken ct)
+    {
+        var marker = new GuideMarker(Config);
+        var names = Names(show);
+        var upcoming = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.LiveTvProgram },
+                MinEndDate = DateTime.UtcNow
+            })
+            .OfType<LiveTvProgram>()
+            .ToList();
+        var until = upcoming.Select(p => p.EndDate).Where(d => d.HasValue).Max();
+        var shows = upcoming
+            .Where(p => !p.IsMovie && names.Contains(EpisodeIdentity.Normalize(marker.Strip(p.Name) ?? p.Name)))
+            .Select(p => (Program: p, Identity: EpisodeIdentity.FromProgram(p, marker)))
+            .ToList();
+        var byEpisode = new Dictionary<int, List<LiveTvProgram>>();
+        for (var i = 0; i < episodes.Count; i++)
+        {
+            // Also the later parts of a joined airing ("Part One; Part Two" numbered as part one).
+            var title = EpisodeIdentity.Normalize(episodes[i].EpisodeTitle);
+            var matches = shows.Where(x => Same(episodes[i], x.Identity)
+                    || (title.Length >= 3 && TitleParts(x.Identity.EpisodeTitle) is { Count: > 1 } parts && parts.Contains(title)))
+                .Select(x => x.Program).ToList();
+            if (matches.Count > 0)
+            {
+                byEpisode[i] = matches;
+            }
+        }
+
+        var all = await ToAiringsAsync(byEpisode.Values.SelectMany(v => v).DistinctBy(p => p.Id).OrderBy(p => p.StartDate).ToList(), marker, ct).ConfigureAwait(false);
+        var byId = all.ToDictionary(a => a.ProgramId);
+        return (byEpisode.ToDictionary(kv => kv.Key, kv => kv.Value.Where(p => byId.ContainsKey(p.Id)).Select(p => byId[p.Id]).OrderBy(a => a.StartUtc).ToList()), until);
+    }
+
+    // Each guide entry as an airing: its channel, a recording set for it, the tuners taken then.
+    private async Task<List<Airing>> ToAiringsAsync(List<LiveTvProgram> programs, GuideMarker marker, CancellationToken ct)
+    {
         if (programs.Count == 0)
         {
-            return (new List<Airing>(), reach);
+            return new List<Airing>();
         }
 
         var timers = (await TimerLists.LiveAsync(LiveTv, _libraryManager, ct).ConfigureAwait(false))
@@ -255,7 +311,7 @@ public sealed class Airings
                 others.Select(t => t.Name).Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(3).ToList()));
         }
 
-        return (result, reach);
+        return result;
     }
 
     /// <summary>

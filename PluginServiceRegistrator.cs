@@ -31,6 +31,9 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<GuideSweeper>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<GuideSweeper>());
         serviceCollection.AddHostedService<HistoryEvents>();
+        serviceCollection.AddSingleton<EpisodeLists>();
+        serviceCollection.AddSingleton<MissingEpisodes>();
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<MissingEpisodes>());
         serviceCollection.AddSingleton<Trash>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Trash>());
 

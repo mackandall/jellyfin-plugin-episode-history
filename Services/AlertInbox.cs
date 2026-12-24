@@ -17,6 +17,9 @@ public sealed class AlertInbox
     public const string Failed = "failed";
     public const string Short = "short";
 
+    /// <summary>A missing episode waited for turned up in the guide (JellyDVR Schedule 1.2.2 and later).</summary>
+    public const string Missing = "missing";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly TimeSpan KeepUnread = TimeSpan.FromDays(1);
 

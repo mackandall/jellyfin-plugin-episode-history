@@ -38,6 +38,11 @@ public sealed class WebAssetsController : ControllerBase
     [Produces("application/javascript")]
     public Task<ContentResult> GetSearchJs() => Embedded("search.js");
 
+    /// <summary>"Find missing episodes…" in a show's or season's menu; guidemenu.js loads it.</summary>
+    [HttpGet("missing.js")]
+    [Produces("application/javascript")]
+    public Task<ContentResult> GetMissingJs() => Embedded("missing.js");
+
     private async Task<ContentResult> Embedded(string fileName)
     {
         var assembly = typeof(WebAssetsController).Assembly;
